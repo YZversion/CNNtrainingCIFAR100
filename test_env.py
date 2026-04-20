@@ -96,8 +96,9 @@ print("[ huggingface_hub ]")
 from huggingface_hub import snapshot_download
 import inspect
 params = list(inspect.signature(snapshot_download).parameters.keys())
-assert "local_dir_use_symlinks" in params, "local_dir_use_symlinks param missing!"
+assert "local_dir" in params, "local_dir param missing from snapshot_download!"
 print(f"  snapshot_download signature OK  [PASS]")
+print(f"  (local_dir_use_symlinks removed in >=0.20 — no longer needed)")
 
 # 7. ON_WINDOWS flag
 print()

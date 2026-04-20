@@ -36,6 +36,8 @@ wandb/
 *.zip
 *.tar
 temp_student/data/
+temp_student/ood-test-CS541/
+temp_student/submission_ood.csv
 
 # NumPy / outputs
 *.npy
