@@ -2,7 +2,7 @@
 """Injects fixed Part 1 cells into the notebook after the baseline plot cell."""
 import json
 
-NB_PATH = 'c:/Users/joell/Desktop/CS541/CNNchallenge/sp2026_midterm_student_baseline_colab.ipynb'
+NB_PATH = 'c:/Users/yinzhou/Desktop/bioA4/CNNtrainingCIFAR100/sp2026_midterm_student_baseline_colab.ipynb'
 
 # ---------------------------------------------------------------------------
 # Cell P1 — markdown header
@@ -153,8 +153,22 @@ defs_lines = [
     "    return images_mix, labels, labels[idx], lam_actual\n",
     "\n",
     "\n",
-    "# ── Train epoch (FIX: scheduler.step() inside batch loop) ─────────────────\n",
-    "def train_part1(model, loader, optimizer, criterion, device, scheduler=None):\n",
+    "# ── Train epoch ──────────────────────────────────────────────────────────\n",
+    "class EMA:\n",
+    "    def __init__(self, model, decay=0.9999):\n",
+    "        self.decay  = decay\n",
+    "        self.shadow = {k: v.clone().detach().float() for k, v in model.state_dict().items()}\n",
+    "    @torch.no_grad()\n",
+    "    def update(self, model):\n",
+    "        for k, v in model.state_dict().items():\n",
+    "            self.shadow[k].mul_(self.decay).add_(v.float(), alpha=1.0 - self.decay)\n",
+    "    def apply_shadow(self, model):\n",
+    "        dtype  = next(model.parameters()).dtype\n",
+    "        device = next(model.parameters()).device\n",
+    "        model.load_state_dict({k: v.to(dtype=dtype, device=device) for k, v in self.shadow.items()})\n",
+    "\n",
+    "\n",
+    "def train_part1(model, loader, optimizer, criterion, device, scheduler=None, ema=None):\n",
     "    # 训练一个 epoch，结合 CutMix（概率 50%）和普通交叉熵\n",
     "    model.train()\n",
     "    total_loss = 0\n",
@@ -174,6 +188,8 @@ defs_lines = [
     "        optimizer.step()\n",
     "        if scheduler is not None:\n",
     "            scheduler.step()   # OneCycleLR 必须每 batch 步进一次\n",
+    "        if ema is not None:\n",
+    "            ema.update(model)\n",
     "        total_loss += loss.item()\n",
     "    return total_loss / len(loader)\n",
     "\n",
@@ -213,10 +229,11 @@ train_lines = [
     "    model, len(train_loader_p1), EPOCHS_P1\n",
     ")\n",
     "\n",
+    "ema_p1 = EMA(model, decay=0.9999)\n",
     "best_val_p1, best_state_p1 = 0.0, None\n",
     "for epoch in range(1, EPOCHS_P1 + 1):\n",
     "    train_loss = train_part1(\n",
-    "        model, train_loader_p1, optimizer_p1, criterion_p1, device, scheduler_p1\n",
+    "        model, train_loader_p1, optimizer_p1, criterion_p1, device, scheduler_p1, ema_p1\n",
     "    )\n",
     "    val_acc = eval_clean(model, val_loader_p1, device)\n",
     "    print(f'Epoch {epoch:03d}/{EPOCHS_P1} | loss {train_loss:.4f} | val {val_acc:.2f}%')\n",
@@ -224,10 +241,22 @@ train_lines = [
     "        best_val_p1 = val_acc\n",
     "        best_state_p1 = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}\n",
     "\n",
-    "model.load_state_dict(best_state_p1)\n",
+    "# Apply EMA and compare against best live checkpoint\n",
+    "ema_p1.apply_shadow(model)\n",
+    "ema_val_p1 = eval_clean(model, val_loader_p1, device)\n",
+    "print(f'EMA val: {ema_val_p1:.2f}%  |  best live val: {best_val_p1:.2f}%')\n",
+    "if ema_val_p1 < best_val_p1:\n",
+    "    model.load_state_dict(best_state_p1)\n",
+    "    print('Using best live checkpoint.')\n",
+    "else:\n",
+    "    print('Using EMA weights.')\n",
+    "\n",
     "test_acc_p1 = eval_clean(model, test_loader_p1, device)\n",
-    "print(f'\\nPart 1  best val : {best_val_p1:.2f}%')\n",
-    "print(f'Part 1  test acc : {test_acc_p1:.2f}%')\n",
+    "print(f'\\nPart 1  test acc : {test_acc_p1:.2f}%')\n",
+    "\n",
+    "ckpt_p1 = os.path.join(WORK_ROOT, 'ckpt_part1.pt')\n",
+    "torch.save(model.state_dict(), ckpt_p1)\n",
+    "print(f'Part 1 checkpoint saved to {ckpt_p1}')\n",
 ]
 
 # ---------------------------------------------------------------------------
